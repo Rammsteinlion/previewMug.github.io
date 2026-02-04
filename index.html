@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mug Simulator - Spartan Ink</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        canvas { outline: none; }
+    </style>
+</head>
+<body class="bg-gray-100 p-4 md:p-10 font-sans text-gray-800">
+
+    <div x-data="mugApp()" class="max-w-6xl mx-auto bg-white rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row border border-gray-200">
+        
+        <aside class="w-full md:w-96 p-8 border-r border-gray-100 flex flex-col gap-8 bg-white">
+            <div>
+                <h1 class="text-2xl font-black tracking-tight text-blue-600">SPARTAN INK</h1>
+                <p class="text-sm text-gray-400 uppercase tracking-widest font-semibold">Mug Simulator 11oz</p>
+            </div>
+
+            <div class="space-y-4">
+                <label class="block text-sm font-bold text-gray-700">DISEÑO PARA SUBLIMAR</label>
+                <div class="relative group">
+                    <input type="file" @change="handleFileUpload" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
+                    <div class="border-2 border-dashed border-gray-200 group-hover:border-blue-400 group-hover:bg-blue-50 rounded-2xl p-6 transition-all text-center">
+                        <div class="text-3xl mb-2">🖼️</div>
+                        <span class="text-blue-500 font-bold block">Cargar Imagen</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="space-y-4">
+                <label class="block text-sm font-bold text-gray-700">COLOR BASE</label>
+                <div class="flex gap-3">
+                    <template x-for="c in availableColors" :key="c">
+                        <button @click="changeMugColor(c)" :style="{ backgroundColor: c }"
+                            class="w-10 h-10 rounded-xl border-2 border-white shadow-md hover:scale-110 transition-transform active:scale-95"
+                            :class="selectedColor === c ? 'ring-2 ring-blue-500' : ''">
+                        </button>
+                    </template>
+                </div>
+            </div>
+
+            <div class="mt-auto space-y-3">
+                <div class="flex gap-2">
+                    <button @click="resetCamera" class="flex-1 py-2 text-xs font-bold bg-gray-100 rounded-lg hover:bg-gray-200 uppercase">Recentrar</button>
+                    <button @click="toggleMirror" class="flex-1 py-2 text-xs font-bold bg-gray-100 rounded-lg hover:bg-gray-200 uppercase">
+                        <span x-text="isMirrored ? 'Espejo: ON' : 'Espejo: OFF'"></span>
+                    </button>
+                </div>
+                <button @click="downloadMockup" class="w-full py-4 bg-blue-600 text-white rounded-2xl font-black shadow-xl hover:bg-blue-700 transition-all uppercase tracking-wider">
+                    Descargar Preview
+                </button>
+            </div>
+        </aside>
+
+        <main class="flex-1 bg-neutral-50 relative min-h-[600px] flex items-center justify-center">
+            <div id="canvasContainer" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+            <div class="absolute bottom-6 right-6 bg-white/80 backdrop-blur-md p-4 rounded-2xl shadow-sm border border-white">
+                <p class="text-lg font-black text-gray-700">11 oz</p>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // VARIABLES GLOBALES (Fuera de Alpine para evitar el error de Proxy)
+        let scene, camera, renderer, controls, mugBody, mugHandle;
+        const textureLoader = new THREE.TextureLoader();
+
+        function mugApp() {
+            return {
+                isMirrored: false,
+                selectedColor: '#ffffff',
+                availableColors: ['#ffffff', '#000000', '#ff0000', '#0000ff', '#10b981', '#facc15'],
+
+                init() {
+                    this.$nextTick(() => {
+                        this.initThree();
+                    });
+                },
+
+                initThree() {
+                    const container = document.getElementById('canvasContainer');
+                    
+                    scene = new THREE.Scene();
+                    camera = new THREE.PerspectiveCamera(35, container.clientWidth / container.clientHeight, 0.1, 1000);
+                    camera.position.set(5, 3, 7);
+
+                    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+                    renderer.setSize(container.clientWidth, container.clientHeight);
+                    renderer.setPixelRatio(window.devicePixelRatio);
+                    container.appendChild(renderer.domElement);
+
+                    controls = new THREE.OrbitControls(camera, renderer.domElement);
+                    controls.enableDamping = true;
+
+                    const ceramicMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.15, metalness: 0.05 });
+                    const designMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.15, metalness: 0.05 });
+                    
+                    const bodyMaterials = [designMat, ceramicMat, ceramicMat];
+                    const mugGroup = new THREE.Group();
+
+                    const bodyGeom = new THREE.CylinderGeometry(1.2, 1.2, 2.5, 64);
+                    mugBody = new THREE.Mesh(bodyGeom, bodyMaterials);
+                    mugGroup.add(mugBody);
+
+                    const handleGeom = new THREE.TorusGeometry(0.75, 0.15, 16, 100, Math.PI);
+                    mugHandle = new THREE.Mesh(handleGeom, ceramicMat);
+                    mugHandle.position.set(1.15, 0, 0);
+                    mugHandle.rotation.z = -Math.PI / 2;
+                    mugGroup.add(mugHandle);
+
+                    scene.add(mugGroup);
+
+                    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+                    const sun = new THREE.DirectionalLight(0xffffff, 0.6);
+                    sun.position.set(5, 10, 7.5);
+                    scene.add(sun);
+
+                    const animate = () => {
+                        requestAnimationFrame(animate);
+                        controls.update();
+                        renderer.render(scene, camera);
+                    };
+                    animate();
+
+                    window.addEventListener('resize', () => {
+                        camera.aspect = container.clientWidth / container.clientHeight;
+                        camera.updateProjectionMatrix();
+                        renderer.setSize(container.clientWidth, container.clientHeight);
+                    });
+                },
+
+                handleFileUpload(e) {
+                    const file = e.target.files[0];
+                    if (!file) return;
+                    const url = URL.createObjectURL(file);
+                    textureLoader.load(url, (txt) => {
+                        txt.wrapS = THREE.RepeatWrapping;
+                        txt.repeat.set(-1.25, 1);
+                        txt.offset.set(0.62, 0);
+                        mugBody.material[0].map = txt;
+                        mugBody.material[0].needsUpdate = true;
+                    });
+                },
+
+                changeMugColor(color) {
+                    this.selectedColor = color;
+                    const colorObj = new THREE.Color(color);
+                    mugBody.material[1].color = colorObj;
+                    mugBody.material[2].color = colorObj;
+                    mugHandle.material.color = colorObj;
+                },
+
+                toggleMirror() {
+                    if (!mugBody.material[0].map) return;
+                    this.isMirrored = !this.isMirrored;
+                    mugBody.material[0].map.repeat.x = this.isMirrored ? 1.25 : -1.25;
+                },
+
+                resetCamera() {
+                    controls.reset();
+                },
+
+                downloadMockup() {
+                    const originalRotation = mugBody.rotation.y;
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    canvas.width = 1600;
+                    canvas.height = 800;
+
+                    const captureAngle = (angle) => {
+                        mugBody.rotation.y = angle;
+                        renderer.render(scene, camera);
+                        return renderer.domElement.toDataURL('image/png');
+                    };
+
+                    const bgImg = new Image();
+                    bgImg.src = 'fondo_mug.png';
+
+                    bgImg.onload = () => {
+                        const imgA = new Image();
+                        imgA.src = captureAngle(Math.PI / 2);
+                        imgA.onload = () => {
+                            const imgB = new Image();
+                            imgB.src = captureAngle(-Math.PI / 2);
+                            imgB.onload = () => {
+                                ctx.drawImage(bgImg, 0, 0, 1600, 800);
+                                ctx.drawImage(imgA, 0, 0, 800, 800);
+                                ctx.drawImage(imgB, 800, 0, 800, 800);
+
+                                const link = document.createElement('a');
+                                link.download = 'propuesta-spartan-ink.png';
+                                link.href = canvas.toDataURL('image/png');
+                                link.click();
+
+                                mugBody.rotation.y = originalRotation;
+                                renderer.render(scene, camera);
+                            };
+                        };
+                    };
+                }
+            }
+        }
+    </script>
+</body>
+</html>
